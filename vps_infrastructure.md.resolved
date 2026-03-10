@@ -1,0 +1,52 @@
+# 🖥️ Resumen de Infraestructura VPS 
+
+Esta es una radiografía en tiempo real de lo que está corriendo en tu servidor Linux ahora mismo, sus puertos y cómo está configurada la seguridad:
+
+## 🛡️ Firewall (UFW)
+Tienes el firewall UFW **activo** protegiendo el servidor y únicamente permitiendo entrada a estos puertos específicos (tanto IPv4 como IPv6):
+* **22** (SSH) - Para administrar el VPS.
+* **80 / 443** (HTTP/HTTPS) - Tráfico web para Nginx (Matrix, tu web personal).
+* **8000 / 8001** - Expresamente abiertos (Probablemente APIs para tu frontend local).
+* **8080** - Dashboard API de Jada (Recientemente abierto).
+* **8899** - Webhook de Jada (Para conexiones n8n o Vercel entrantes).
+
+*(Todo lo demás desde el exterior está bloqueado por defecto protegiendo las bases de datos locales).*
+
+---
+
+## ⚙️ Servicios Activos (Systemd) y Puertos Abiertos
+
+Actualmente en tu máquina corren **4 servicios principales** detrás de cámaras:
+
+### 1. Nginx (Servidor Web & Proxy Inverso)
+* **Puertos públicos:** `:80` y `:443`
+* **Descripción:** Es la puerta de entrada principal. Recibe el tráfico web y lo redirige internamente usando dominios. Según tus archivos, Nginx gestiona:
+  * `api.juanmontoya.me`
+  * `matrix.juanmontoya.me` (Redirige al puerto de Synapse)
+
+### 2. Matrix Synapse (Servidor de Chat)
+* **Puerto interno:** `127.0.0.1:8008`
+* **Descripción:** El servidor maestro de Matrix escrito en Python. Corre de forma privada de fondo y Nginx es el único que lo expone al internet a través de `matrix.juanmontoya.me`.
+
+### 3. Jada AI Agent (Bot/Agente)
+* **Servicio:** `jada.service`
+* **Puertos externos/públicos:**
+  * `:8080` Módulo Dashboard API (Lectura de métricas por FastAPI).
+  * `:8899` Módulo Webhook Server (Escucha peticiones de n8n o tu dashboard).
+* **Descripción:** El proceso principal de Jada (nuestro código en `/opt/jada`) escrito en Python. Se conecta al localhost 8008 para chatear en Matrix Synapse.
+
+### 4. PostgreSQL (Base de Datos Principal)
+* **Puerto interno:** `127.0.0.1:5432`
+* **Descripción:** Base de datos relacional. Únicamente expuesta al entorno de tu propia máquina (Localhost). Usada principalmente por Matrix Synapse para guardar el historial de todo el chat e inicios de sesión.
+
+### 5. API Externa (Uvicorn / FastAPI extra)
+* **Puerto público:** `0.0.0.0:8001`
+* **Descripción:** Hay un proceso de Python independiente a Jada corriendo con `uvicorn` exponiendo una API en el puerto 8001. Probablemente sea el backend de `api.juanmontoya.me`.
+
+---
+
+### Resumen Visual de Red 🗺️
+1. Si alguien entra a tu dominio `matrix...`, Nginx (443) lo recibe y lo conecta localmente a Synapse (8008). 
+2. Si alguien ataca IP directa, UFW solo deja pasar 80, 443, 22, 8000, 8001, 8080 y 8899.
+3. Jada, Synapse y Nginx viven juntos y se comunican sin salir a internet.
+4. Tu base de datos (*PostgreSQL*) y motor de inteligencia artificial (*memoria SQLite de Jada*) están totalmente ocultos detrás del firewall.
